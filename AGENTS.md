@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Synapse is a personal thought aggregation platform that collects content from multiple sources (X.com, Bilibili, QZone) via a Chrome extension, pushes it to a local Synapse server, and stores it as Markdown with YAML front matter.
 
-> **动静分离（2026-11）**：内容数据 + 展示站点已拆分到独立项目 **`apps/web/2601-synapse-content`**（内含 `social-media-data/` 与 `website/`）。本仓库只负责采集与写入（采集器 + 本地服务）。站点构建、数据同步请见该项目仓库。
+> **动静分离（2026-11）**：内容数据 + 展示站点已拆分到独立项目 **`apps/extension/2601-synapse-content`**（内含 `social-media-data/` 与 `website/`）。本仓库只负责采集与写入（采集器 + 本地服务）。站点构建、数据同步请见该项目仓库。
 
 ### Architecture
 
@@ -16,7 +16,7 @@ Synapse is a personal thought aggregation platform that collects content from mu
 2. **Local Server** (`/server`) - Go HTTP server that receives collected content and writes Markdown files
 
 展示与数据（「动」的部分）位于独立项目：
-3. **Website + Data**（独立仓库 `apps/web/2601-synapse-content`）- `social-media-data/` 动态内容 + Astro 静态站点
+3. **Website + Data**（独立仓库 `apps/extension/2601-synapse-content`）- `social-media-data/` 动态内容 + Astro 静态站点
 
 ### Data Flow
 
@@ -34,7 +34,7 @@ Content and operational data (views/likes/comments) live in **two separate roots
 
 | Data | Root | Layout |
 |------|------|--------|
-| Content Markdown + images | `apps/web/2601-synapse-content/social-media-data` (`--storage-root`) | `<year>/<month>/<day>-<platform>-<title>.md` |
+| Content Markdown + images | `apps/extension/2601-synapse-content/social-media-data` (`--storage-root`) | `<year>/<month>/<day>-<platform>-<title>.md` |
 | Engagement metrics | `/Users/lei/studio/social/metrics` (`--metrics-root`) | `<platform>/<year>/<month>/<day>-<title>.md` |
 
 Content files never carry `engagement_*` front matter; metrics files carry
@@ -160,10 +160,10 @@ For example, X collector has:
 
 ## Website & Content Data
 
-> 站点与数据已拆分到独立项目 **`apps/web/2601-synapse-content`**，详见该项目根目录 `README.md`。本仓库不再包含 `website/` 与 `social-media-data/`。
+> 站点与数据已拆分到独立项目 **`apps/extension/2601-synapse-content`**，详见该项目根目录 `README.md`。本仓库不再包含 `website/` 与 `social-media-data/`。
 
-- 数据目录：`apps/web/2601-synapse-content/social-media-data`（由本仓库 server 通过 `--storage-root` 写入）
-- 站点构建：`cd apps/web/2601-synapse-content/website && bun run build`（`prebuild` 会自动执行 `bun run sync`）
+- 数据目录：`apps/extension/2601-synapse-content/social-media-data`（由本仓库 server 通过 `--storage-root` 写入）
+- 站点构建：`cd apps/extension/2601-synapse-content/website && bun run build`（`prebuild` 会自动执行 `bun run sync`）
 - 部署：静态产物 `website/dist/`，用 `wrangler` 发布（见该项目 `wrangler.jsonc`）
 
 
@@ -178,7 +178,7 @@ The local server is a Go HTTP service under `server/`. It receives extension pay
 ```bash
 cd server
 go build -o synapse-server .
-./synapse-server --token mysecret --storage-root /Users/lei/dev/projects/apps/web/2601-synapse-content/social-media-data
+./synapse-server --token mysecret --storage-root /Users/lei/dev/projects/apps/extension/2601-synapse-content/social-media-data
 ```
 
 Core endpoints:
@@ -208,7 +208,7 @@ Core endpoints:
 
 ### Website
 
-站点与数据在独立项目 `apps/web/2601-synapse-content`，本仓库不包含站点代码。相关说明见该项目 `README.md`。
+站点与数据在独立项目 `apps/extension/2601-synapse-content`，本仓库不包含站点代码。相关说明见该项目 `README.md`。
 
 ### Common Tasks
 
@@ -222,7 +222,7 @@ bun test content/collector.test.ts -t "X.com Collector"
 
 **Checking website build size:**
 ```bash
-cd /Users/lei/dev/projects/apps/web/2601-synapse-content/website && bun run build && du -sh dist/
+cd /Users/lei/dev/projects/apps/extension/2601-synapse-content/website && bun run build && du -sh dist/
 ```
 
 ## Debugging
