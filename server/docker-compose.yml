@@ -7,7 +7,7 @@ services:
       - "7070:7070"
     volumes:
       # Persist Markdown files and images (content only)
-      - /Users/lei/dev/projects/2601-synapse/social-media-data:/data
+      - /Users/lei/dev/projects/apps/web/2601-synapse-content/social-media-data:/data
       # Persist engagement metrics separately (platform/year/month/day-title.md)
       - /Users/lei/studio/social/metrics:/metrics
     environment:

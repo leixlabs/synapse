@@ -10,7 +10,7 @@
 
   SETUP:
     1. Build the binary:
-         cd /Users/lei/dev/projects/2601-synapse/server
+         cd /Users/lei/dev/projects/apps/cross-platform/2601-synapse/server
          go build -o synapse-server .
          mkdir -p ~/.local/bin && cp synapse-server ~/.local/bin/synapse-server
 
@@ -32,7 +32,7 @@
     <array>
         <string>/Users/lei/.local/bin/synapse-server</string>
         <string>--storage-root</string>
-        <string>/Users/lei/dev/projects/2601-synapse/social-media-data</string>
+        <string>/Users/lei/dev/projects/apps/web/2601-synapse-content/social-media-data</string>
         <string>--metrics-root</string>
         <string>/Users/lei/studio/social/metrics</string>
         <string>--port</string>
