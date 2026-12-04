@@ -41,20 +41,29 @@ type EngagementMetrics struct {
 
 // CollectedContent mirrors the Chrome extension's CollectedContent interface.
 // Images are base64-encoded instead of remote URLs.
+//
+// X posts also carry thread fields when the collector could see them.
+// statusId is the durable identity (the /status/<id> snowflake). The URL is
+// not: it embeds the screen name, which changes when an account is renamed.
 type CollectedContent struct {
-	Source      string             `json:"source"` // required
-	Type        string             `json:"type"`   // text|image|video|article|unknown
-	Title       string             `json:"title"`  // optional, used for readable filenames
-	Text        string             `json:"text"`   // required
-	Images      []ImageData        `json:"images"` // base64 images
-	Videos      []string           `json:"videos"` // remote video URLs (stored as refs)
-	Links       []string           `json:"links"`
-	Tags        []string           `json:"tags"`
-	Timestamp   string             `json:"timestamp"` // required, ISO 8601
-	URL         string             `json:"url"`       // required
-	Author      AuthorInfo         `json:"author"`
-	CollectedAt string             `json:"collectedAt"` // required
-	Engagement  *EngagementMetrics `json:"engagement,omitempty"`
+	Source            string             `json:"source"` // required
+	Type              string             `json:"type"`   // text|image|video|article|unknown
+	Title             string             `json:"title"`  // optional, used for readable filenames
+	Text              string             `json:"text"`   // required
+	Images            []ImageData        `json:"images"` // base64 images
+	Videos            []string           `json:"videos"` // remote video URLs (stored as refs)
+	Links             []string           `json:"links"`
+	Tags              []string           `json:"tags"`
+	Timestamp         string             `json:"timestamp"` // required, ISO 8601
+	URL               string             `json:"url"`       // required
+	Author            AuthorInfo         `json:"author"`
+	CollectedAt       string             `json:"collectedAt"` // required
+	Engagement        *EngagementMetrics `json:"engagement,omitempty"`
+	StatusID          string             `json:"statusId,omitempty"`
+	ConversationID    string             `json:"conversationId,omitempty"`
+	InReplyToStatusID string             `json:"inReplyToStatusId,omitempty"`
+	InReplyToUsername string             `json:"inReplyToUsername,omitempty"`
+	ThreadPosition    *int               `json:"threadPosition,omitempty"`
 }
 
 // SaveResult is returned after a successful save.
@@ -399,6 +408,13 @@ func buildMarkdown(hashID string, c CollectedContent, localImages, remoteImages 
 	wf("collected_at", c.CollectedAt)
 	wf("author_username", c.Author.Username)
 	wf("author_display_name", c.Author.DisplayName)
+	wf("status_id", c.StatusID)
+	wf("conversation_id", c.ConversationID)
+	wf("in_reply_to_status_id", c.InReplyToStatusID)
+	wf("in_reply_to_username", c.InReplyToUsername)
+	if c.ThreadPosition != nil && *c.ThreadPosition >= 0 {
+		fmt.Fprintf(&sb, "thread_position: %d\n", *c.ThreadPosition)
+	}
 
 	if len(c.Tags) > 0 {
 		sb.WriteString("tags:\n")

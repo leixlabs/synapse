@@ -39,6 +39,48 @@ func (h *Handler) saveMetrics(content CollectedContent, hashID, contentRelPath s
 	return result.Path
 }
 
+// resolve matches an item to an existing file. X posts match on status id, so a
+// renamed account or a twitter.com / query-string variant updates the same file.
+// content.URL is rewritten to the canonical permalink when it is an X status.
+func (h *Handler) resolve(content *CollectedContent) (hashID, relPath string, exists bool) {
+	rawURL := content.URL
+	normalizeXContent(content)
+	if id, path, ok := h.cache.Find(*content, rawURL); ok {
+		return id, path, true
+	}
+	if content.URL == "" {
+		return "", "", false
+	}
+	return hashURL(content.URL), "", false
+}
+
+func (h *Handler) remember(content CollectedContent, hashID, relPath string) {
+	h.cache.Add(hashID, relPath)
+	if key, ok := xIdentity(content); ok {
+		h.cache.BindIdentity(key, hashID)
+	}
+}
+
+// lookupURL reports whether raw is already stored. X permalinks match on the
+// status id even when the screen name or host differs from the stored URL.
+func (h *Handler) lookupURL(raw string) (hashID string, exists bool) {
+	if id := xStatusID(raw); id != "" {
+		probe := CollectedContent{Source: "X", URL: raw, StatusID: id}
+		if found, _, ok := h.cache.Find(probe, raw); ok {
+			return found, true
+		}
+	}
+	if sum := hashURL(raw); h.cache.Has(sum) {
+		return sum, true
+	}
+	if canon := canonicalXURL(raw, ""); canon != "" && canon != raw {
+		if sum := hashURL(canon); h.cache.Has(sum) {
+			return sum, true
+		}
+	}
+	return "", false
+}
+
 // GET / — no auth required, serves API documentation
 func (h *Handler) Index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -79,9 +121,13 @@ func (h *Handler) Collect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashID := hashURL(content.URL)
+	hashID, _, exists := h.resolve(&content)
+	if hashID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing required field: url"})
+		return
+	}
 
-	if h.cache.Has(hashID) {
+	if exists {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"status":  "duplicate",
 			"id":      hashID[:16],
@@ -96,7 +142,7 @@ func (h *Handler) Collect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.cache.Add(hashID, result.Path)
+	h.remember(content, hashID, result.Path)
 	metricsPath := h.saveMetrics(content, hashID, result.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -141,9 +187,15 @@ func (h *Handler) CollectBatch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		hashID := hashURL(content.URL)
+		rawURL := content.URL
+		hashID, _, exists := h.resolve(&content)
+		if hashID == "" {
+			errors++
+			results = append(results, ItemResult{URL: rawURL, Status: "error", Error: "missing required fields"})
+			continue
+		}
 
-		if h.cache.Has(hashID) {
+		if exists {
 			duplicates++
 			results = append(results, ItemResult{URL: content.URL, Status: "duplicate", ID: hashID[:16]})
 			continue
@@ -156,7 +208,7 @@ func (h *Handler) CollectBatch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		h.cache.Add(hashID, result.Path)
+		h.remember(content, hashID, result.Path)
 		metricsPath := h.saveMetrics(content, hashID, result.Path)
 		saved++
 		results = append(results, ItemResult{URL: content.URL, Status: "saved", ID: result.ID, MetricsPath: metricsPath})
@@ -179,8 +231,7 @@ func (h *Handler) Check(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashID := hashURL(url)
-	exists := h.cache.Has(hashID)
+	hashID, exists := h.lookupURL(url)
 
 	resp := map[string]any{"exists": exists}
 	if exists {
@@ -204,7 +255,10 @@ func (h *Handler) CheckBatch(w http.ResponseWriter, r *http.Request) {
 
 	existing := make([]string, 0)
 	for _, url := range req.URLs {
-		if url != "" && h.cache.Has(hashURL(url)) {
+		if url == "" {
+			continue
+		}
+		if _, ok := h.lookupURL(url); ok {
 			existing = append(existing, url)
 		}
 	}
@@ -233,15 +287,20 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashID := hashURL(content.URL)
+	hashID, relPath, exists := h.resolve(&content)
+	if hashID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing required field: url"})
+		return
+	}
 
-	if h.cache.Has(hashID) {
-		relPath := h.cache.GetPath(hashID)
+	if exists {
+		preserveThreadFields(h.cfg.StorageRoot, relPath, &content)
 		result, err := UpdateContent(h.cfg, content, hashID, relPath)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 			return
 		}
+		h.remember(content, hashID, result.Path)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":            "updated",
 			"id":                result.ID,
@@ -258,7 +317,7 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.cache.Add(hashID, result.Path)
+	h.remember(content, hashID, result.Path)
 	metricsPath := h.saveMetrics(content, hashID, result.Path)
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -298,16 +357,23 @@ func (h *Handler) UpsertBatch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		hashID := hashURL(content.URL)
+		rawURL := content.URL
+		hashID, relPath, exists := h.resolve(&content)
+		if hashID == "" {
+			errors++
+			results = append(results, UpsertItemResult{URL: rawURL, Status: "error", Error: "missing required fields"})
+			continue
+		}
 
-		if h.cache.Has(hashID) {
-			relPath := h.cache.GetPath(hashID)
+		if exists {
+			preserveThreadFields(h.cfg.StorageRoot, relPath, &content)
 			result, err := UpdateContent(h.cfg, content, hashID, relPath)
 			if err != nil {
 				errors++
 				results = append(results, UpsertItemResult{URL: content.URL, Status: "error", Error: err.Error()})
 				continue
 			}
+			h.remember(content, hashID, result.Path)
 			updated++
 			results = append(results, UpsertItemResult{URL: content.URL, Status: "updated", ID: result.ID, MetricsPath: h.saveMetrics(content, hashID, result.Path)})
 			continue
@@ -320,7 +386,7 @@ func (h *Handler) UpsertBatch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		h.cache.Add(hashID, result.Path)
+		h.remember(content, hashID, result.Path)
 		metricsPath := h.saveMetrics(content, hashID, result.Path)
 		saved++
 		results = append(results, UpsertItemResult{URL: content.URL, Status: "saved", ID: result.ID, MetricsPath: metricsPath})

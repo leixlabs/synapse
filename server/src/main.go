@@ -18,6 +18,7 @@ func main() {
 	cfg := &Config{}
 	var configFile string
 	var migrateMetrics, migrateApply bool
+	var dedupe, dedupeApply bool
 
 	flag.StringVar(&cfg.StorageRoot, "storage-root", "", "Root directory for Markdown storage (required)")
 	flag.StringVar(&cfg.MetricsRoot, "metrics-root", "", "Root directory for engagement metrics stored as platform/year/month/day-title.md (empty disables metrics storage)")
@@ -28,6 +29,8 @@ func main() {
 	flag.StringVar(&configFile, "config", "", "Optional path to config.yaml (flags take priority)")
 	flag.BoolVar(&migrateMetrics, "migrate-metrics", false, "Move engagement_* front matter of existing content files into the metrics tree, then exit")
 	flag.BoolVar(&migrateApply, "migrate-apply", false, "With --migrate-metrics: actually write the changes (default: dry run)")
+	flag.BoolVar(&dedupe, "dedupe", false, "Report X posts that share a status id, then exit (default: dry run)")
+	flag.BoolVar(&dedupeApply, "dedupe-apply", false, "With --dedupe: archive duplicate files and refresh the keeper's permalink (implies --dedupe)")
 	flag.Parse()
 
 	// Load YAML config first (flags override it)
@@ -57,6 +60,14 @@ func main() {
 		}
 		if err := runMetricsMigration(cfg, migrateApply); err != nil {
 			log.Fatalf("[synapse] Migration failed: %v", err)
+		}
+		return
+	}
+
+	// One-shot: collapse X posts that were stored twice because the permalink changed.
+	if dedupe || dedupeApply {
+		if _, err := runXDedupe(cfg, dedupeApply); err != nil {
+			log.Fatalf("[synapse] Dedupe failed: %v", err)
 		}
 		return
 	}

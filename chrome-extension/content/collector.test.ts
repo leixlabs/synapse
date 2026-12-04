@@ -160,6 +160,9 @@ function loadCollector(window: Window, relPath: string) {
           }
         }
       });
+      // happy-dom ships its own Date. The suite freezes globalThis.Date so
+      // relative timestamps in fixtures stay stable; use that clock here too.
+      (window as any).Date = globalThis.Date;
 
       // Create VM context from the window
       createContext(window);
@@ -237,6 +240,123 @@ test('X.com Collector', async () => {
     const expected = JSON.parse(readFileSync(jsonPath, 'utf-8'));
     expect(results).toEqual(expected);
   }
+});
+
+test('X status id is stable across permalinks and thread fields are captured', async () => {
+  const window = createTestWindow('https://x.com/leixlabs');
+  loadCollector(window, 'dist/content/x-collector.js');
+
+  window.document.body.innerHTML = `
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人阿磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <a href="/leixlabs/status/100"><time datetime="2026-11-03T08:06:48.000Z">Nov 3</time></a>
+        <div data-testid="tweetText">Root of the thread</div>
+      </article>
+    </div>
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人阿磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <div>Replying to <a href="/leixlabs">@leixlabs</a></div>
+        <a href="https://twitter.com/leixlabs/status/200?s=20"><time datetime="2026-11-03T08:07:48.000Z">Nov 3</time></a>
+        <div data-testid="tweetText">Direct reply</div>
+      </article>
+    </div>
+    <div data-testid="cellInnerDiv">
+      <a href="/i/status/400"><span>Show more replies</span></a>
+    </div>
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人阿磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <a href="/leixlabs/status/300"><time datetime="2026-11-03T08:08:48.000Z">Nov 3</time></a>
+        <div data-testid="tweetText">Later part of the thread</div>
+      </article>
+    </div>
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet">
+        <div data-testid="User-Name">
+          <a href="/leigoto"><span>散人阿磊</span></a>
+          <a href="/leigoto"><span>@leigoto</span></a>
+        </div>
+        <a href="https://twitter.com/leigoto/status/100?s=46"><time datetime="2026-11-03T08:06:48.000Z">Nov 3</time></a>
+        <div data-testid="tweetText">Root of the thread</div>
+      </article>
+    </div>
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet" id="fiber-tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人阿磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <a href="/leixlabs/status/900"><time datetime="2026-11-04T08:06:48.000Z">Nov 4</time></a>
+        <div data-testid="tweetText">Reply known from the payload</div>
+      </article>
+    </div>
+  `;
+
+  const fiberTweet = window.document.getElementById('fiber-tweet') as any;
+  fiberTweet.__reactFiber$test = {
+    memoizedProps: {
+      tweet: {
+        rest_id: '900',
+        legacy: {
+          id_str: '900',
+          conversation_id_str: '500',
+          in_reply_to_status_id_str: '200',
+          in_reply_to_screen_name: 'leixlabs',
+        },
+      },
+    },
+    return: null,
+  };
+
+  const tweets = (window as any).findAllTweetsX();
+  expect(tweets.length).toBe(5);
+
+  const resolved = await Promise.all(
+    tweets.map((tweet: Element) => (window as any).collectTweetDataX(tweet)),
+  );
+  const results = (window as any).finalizeXPosts(resolved);
+
+  expect(results.map((item: CollectedContent) => item.statusId)).toEqual([
+    '100',
+    '200',
+    '300',
+    '900',
+  ]);
+
+  const root = results[0];
+  expect(root.url).toBe('https://x.com/leixlabs/status/100');
+  expect(root.conversationId).toBe('100');
+  expect(root.threadPosition).toBe(0);
+  expect(root.author.username).toBe('leixlabs');
+
+  const reply = results[1];
+  expect(reply.url).toBe('https://x.com/leixlabs/status/200');
+  expect(reply.inReplyToStatusId).toBe('100');
+  expect(reply.inReplyToUsername).toBe('leixlabs');
+  expect(reply.conversationId).toBe('100');
+  expect(reply.threadPosition).toBe(1);
+
+  const later = results[2];
+  expect(later.conversationId).toBe('400');
+  expect(later.inReplyToStatusId).toBeUndefined();
+  expect(later.threadPosition).toBeUndefined();
+
+  const fromPayload = results[3];
+  expect(fromPayload.conversationId).toBe('500');
+  expect(fromPayload.inReplyToStatusId).toBe('200');
+  expect(fromPayload.inReplyToUsername).toBe('leixlabs');
+  expect(fromPayload.threadPosition).toBeUndefined();
 });
 
 test('Bilibili Collector', () => {
@@ -440,9 +560,7 @@ test('Douyin Collector', () => {
 });
 
 test('Douyin work ids resolved from the list API', async () => {
-  const window = createTestWindow(
-    'https://creator.douyin.com/creator-micro/content/manage',
-  );
+  const window = createTestWindow('https://creator.douyin.com/creator-micro/content/manage');
 
   loadCollector(window, 'dist/content/douyin-collector.js');
   loadHtmlToWindow(window, join(TARGET_HTML_DIR, 'douyin.html'));
@@ -468,9 +586,7 @@ test('Douyin work ids resolved from the list API', async () => {
     });
 
   const contents = await (window as any).collectAllWorksDouyin();
-  expect(contents[0].url).toBe(
-    'https://www.douyin.com/user/self?modal_id=7702600309545928881',
-  );
+  expect(contents[0].url).toBe('https://www.douyin.com/user/self?modal_id=7702600309545928881');
   expect(contents[0].links).toEqual([
     'https://www.douyin.com/user/self?modal_id=7702600309545928881',
     'https://www.douyin.com/video/7702600309545928881',

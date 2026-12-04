@@ -13,7 +13,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2027391666253103180",
+    "conversationId": "2027391666253103180",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -33,7 +36,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2027390215338561543",
+    "conversationId": "2027390215338561543",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -49,7 +55,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2027390849760563575",
+    "conversationId": "2027390849760563575",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -68,7 +77,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2019970437221097734",
+    "conversationId": "2019970437221097734",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -84,7 +96,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2013520110435307710",
+    "conversationId": "2013520110435307710",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -100,7 +115,9 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2013520133906669574",
+    "conversationId": "2013520110435307710"
   },
   {
     "source": "X",
@@ -116,7 +133,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2013520145604550986",
+    "conversationId": "2013520145604550986",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -134,7 +154,10 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2011818862530953555",
+    "conversationId": "2011818862530953555",
+    "threadPosition": 0
   },
   {
     "source": "X",
@@ -150,6 +173,9 @@
       "username": "KamaleiZhang",
       "displayName": "Kamalei"
     },
-    "collectedAt": "2024-01-01T00:00:00.000Z"
+    "collectedAt": "2024-01-01T00:00:00.000Z",
+    "statusId": "2011822582853746877",
+    "conversationId": "2011822582853746877",
+    "threadPosition": 0
   }
 ]
