@@ -52,6 +52,11 @@ original_date: "2026-05-14T08:00:00Z"
 collected_at: "2026-05-14T15:30:00+08:00"
 author_username: "kamalei"
 author_display_name: "Kamal Lei"
+status_id: "12345"                 # X only. Durable id. Dedupe on this, not on url.
+conversation_id: "100"             # X only. Root status id. Equals status_id for an original post.
+in_reply_to_status_id: "99"        # X only. Parent status id. Omitted when this post is not a reply.
+in_reply_to_username: "someone"    # X only. Screen name, without @.
+thread_position: 1                 # X only. 0-based index. 0 is the root. Omitted when unknown.
 tags:
   - "ai"
   - "tools"
@@ -71,6 +76,17 @@ Post text content here.
 
 ![image](images/aa1783c36ca7450f_0.jpg)
 ```
+
+X posts are identified by `status_id` (the `/status/<id>` snowflake), not by the
+full URL. The URL still embeds the screen name, so a rename or a
+`twitter.com` / `?s=` / `/photo/1` variant used to be stored as a second file.
+`/collect` and `/upsert` now treat those as the same post. `hash_id` stays the
+id of the first file so already-published items keep a stable `id`.
+
+Thread fields are omitted when X did not expose them. `conversation_id` equals
+`status_id` for an original post. `thread_position` is `0` for that root and is
+left out when hidden replies make the index unknown. Other platforms do not
+get these keys.
 
 ### Metrics File Format
 
@@ -191,6 +207,8 @@ Token is set via `--token` flag. Returns **401** on mismatch.
 --config         string   Path to optional config.yaml
 --migrate-metrics         Move legacy engagement_* front matter of existing content files into the metrics tree, then exit
 --migrate-apply           With --migrate-metrics: actually write the changes (default is a dry run)
+--dedupe                  Report X posts that share a status id, then exit (default is a dry run)
+--dedupe-apply            With --dedupe: archive the extra files and refresh the keeper's permalink
 ```
 
 ## `config.yaml` (optional)
@@ -251,6 +269,15 @@ go build -o synapse-server .
   --metrics-root /Users/lei/studio/social/metrics \
   --migrate-metrics            # dry run
   # add --migrate-apply to write
+
+# Collapse X posts stored twice under different permalinks (rename, host, query).
+# Dry run prints the groups and writes nothing. --dedupe-apply moves each extra
+# file to <storage-root>/.dedupe-archive/<timestamp>/ and leaves image files in
+# place. Posts that do not share a status id are not touched, even if the text matches.
+./synapse-server --storage-root /path/to/social-media-data --dedupe
+./synapse-server --storage-root /path/to/social-media-data \
+  --metrics-root /path/to/metrics \
+  --dedupe --dedupe-apply
 
 # Install as macOS LaunchAgent (auto-start at login)
 cp com.synapse.server.plist ~/Library/LaunchAgents/

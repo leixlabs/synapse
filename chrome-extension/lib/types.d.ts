@@ -14,14 +14,14 @@ interface EngagementMetrics {
   likes?: number;
   comments?: number;
   reposts?: number;
-  reads?: number;    // 阅读量 (WXH)
-  views?: number;    // 播放量 (Bilibili video)
+  reads?: number; // 阅读量 (WXH)
+  views?: number; // 播放量 (Bilibili video)
   collects?: number; // 收藏 (Bilibili)
-  danmaku?: number;  // 弹幕 (Bilibili, Douyin)
-  coins?: number;    // 投币/硬币 (Bilibili)
-  fans?: number;     // 吸粉量 (Douyin)
+  danmaku?: number; // 弹幕 (Bilibili, Douyin)
+  coins?: number; // 投币/硬币 (Bilibili)
+  fans?: number; // 吸粉量 (Douyin)
   coverClickRate?: number; // 封面点击率, percent: 6.51 means 6.51% (Douyin)
-  avgPlayRatio?: number;   // 平均播放占比, percent (Douyin)
+  avgPlayRatio?: number; // 平均播放占比, percent (Douyin)
 }
 
 interface CollectedContent {
@@ -37,6 +37,16 @@ interface CollectedContent {
   author: AuthorInfo;
   collectedAt: string;
   engagement?: EngagementMetrics;
+  /** X status snowflake. Durable identity; the permalink's screen name is not. */
+  statusId?: string;
+  /** Root status id of the thread. Equals statusId when this post is the root. */
+  conversationId?: string;
+  /** Parent status id, when X exposed it (reply context or the tweet payload). */
+  inReplyToStatusId?: string;
+  /** Screen name this post is replying to, without @. */
+  inReplyToUsername?: string;
+  /** 0-based index in the thread. 0 is the root. Omitted when a gap hides the index. */
+  threadPosition?: number;
   localServerId?: string;
   localServerPath?: string;
 }
