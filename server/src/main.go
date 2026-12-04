@@ -21,6 +21,7 @@ func main() {
 
 	flag.StringVar(&cfg.StorageRoot, "storage-root", "", "Root directory for Markdown storage (required)")
 	flag.StringVar(&cfg.MetricsRoot, "metrics-root", "", "Root directory for engagement metrics stored as platform/year/month/day-title.md (empty disables metrics storage)")
+	flag.StringVar(&cfg.TasksFile, "tasks-file", "", "Path to the scheduled-tasks JSON file (default: <storage-root>/tasks.json)")
 	flag.IntVar(&cfg.Port, "port", 7070, "HTTP listen port")
 	flag.StringVar(&cfg.Host, "host", "127.0.0.1", "HTTP bind address")
 	flag.StringVar(&cfg.LogLevel, "log-level", "info", "Log level: debug|info|warn|error")

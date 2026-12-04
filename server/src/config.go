@@ -14,9 +14,12 @@ import (
 type Config struct {
 	StorageRoot string `yaml:"storage_root"`
 	MetricsRoot string `yaml:"metrics_root"`
-	Port        int    `yaml:"port"`
-	Host        string `yaml:"host"`
-	LogLevel    string `yaml:"log_level"`
+	// TasksFile is where the scheduled-task configuration (tasks.json) lives.
+	// When empty it defaults to <storage-root>/tasks.json for backward compatibility.
+	TasksFile string `yaml:"tasks_file"`
+	Port      int    `yaml:"port"`
+	Host      string `yaml:"host"`
+	LogLevel  string `yaml:"log_level"`
 }
 
 // LoadFromFile merges a YAML config file into cfg, only overwriting zero-value fields.
@@ -35,6 +38,9 @@ func (c *Config) LoadFromFile(path string) error {
 	}
 	if c.MetricsRoot == "" && tmp.MetricsRoot != "" {
 		c.MetricsRoot = tmp.MetricsRoot
+	}
+	if c.TasksFile == "" && tmp.TasksFile != "" {
+		c.TasksFile = tmp.TasksFile
 	}
 	if c.Port == 0 && tmp.Port != 0 {
 		c.Port = tmp.Port

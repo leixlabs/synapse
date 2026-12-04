@@ -3,19 +3,26 @@
  * Extracts feed content from QQ Zone pages
  */
 (() => {
+  console.log('[Synapse] QZone collector loaded v2.1 (imgBlock + imageOnly + expand)');
   /**
    * Extract text content from a QZone feed element
    */
   function extractFeedTextQZone(item: Element): string {
-    // Try to find the complete (expanded) text element first
+    // New-style feeds use `.f-info`, legacy image-block feeds use `.f_info`.
+    // Prefer the expanded ("qz_info_complete") node so long posts are complete.
     const infoElement =
-      item.querySelector('.f-info.qz_info_complete') || item.querySelector('.f-info');
+      item.querySelector('.f-info.qz_info_complete') ||
+      item.querySelector('.f-info') ||
+      item.querySelector('.f_info.qz_info_complete') ||
+      item.querySelector('.f_info');
     if (infoElement) {
       const content = infoElement.querySelector('.f-content');
       if (content) return (content as HTMLElement).innerText.trim();
 
       const clone = infoElement.cloneNode(true) as HTMLElement;
-      const media = clone.querySelector('.f-media, .f-list-img, .f-video');
+      const media = clone.querySelector(
+        '.f-media, .f-list-img, .f-video, .img-box, .img_box, video',
+      );
       if (media) media.remove();
       return clone.innerText.trim();
     }
@@ -30,7 +37,7 @@
 
     // 1. Standard img tags in known containers
     const imgElements = item.querySelectorAll(
-      '.f-info img, .f-media img, .f-list-img img, .img-item img, .photo-item img, .pic-item img',
+      '.f-info img, .f_info img, .f-media img, .f-list-img img, .img-item img, .img-box img, .img_box img, .photo-item img, .pic-item img',
     );
     imgElements.forEach((img) => {
       const htmlImg = img as HTMLImageElement;
@@ -77,12 +84,28 @@
   }
 
   function extractFeedTimestampQZone(item: Element): string {
+    // 0. Most reliable: QZone embeds the creation epoch either as
+    //    fct_<uin>_<appid>_<typeid>_<abstime>_<feedno>_<scope> or in data-abstime.
+    //    Using it avoids cross-year mis-parsing of relative "8月29日" labels.
+    const idParts = (item.id || '').split('_');
+    if (idParts.length > 4 && /^\d{9,11}$/.test(idParts[4])) {
+      const d = new Date(parseInt(idParts[4], 10) * 1000);
+      if (!isNaN(d.getTime())) return d.toISOString();
+    }
+    const abstime = item.querySelector('[data-abstime]')?.getAttribute('data-abstime');
+    if (abstime && /^\d{9,11}$/.test(abstime)) {
+      const d = new Date(parseInt(abstime, 10) * 1000);
+      if (!isNaN(d.getTime())) return d.toISOString();
+    }
+
     // Try to find the time element
     const timeElement =
       item.querySelector('.f-time') ||
       item.querySelector('.abritary') ||
       item.querySelector('.state') ||
-      item.querySelector('.f-info .c_tx3');
+      item.querySelector('.info-detail .state') ||
+      item.querySelector('.f-info .c_tx3') ||
+      item.querySelector('.f_info .c_tx3');
 
     if (timeElement) {
       // Many QZone elements have the full date in the title attribute
@@ -99,7 +122,9 @@
     }
 
     // Fallback: search for anything that looks like time in f-info
-    const infoText = (item.querySelector('.f-info') as HTMLElement)?.innerText || '';
+    const infoText =
+      ((item.querySelector('.f-info') || item.querySelector('.f_info')) as HTMLElement)?.innerText ||
+      '';
     const dateMatch = infoText.match(/(\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2})/);
     if (dateMatch) {
       const date = new Date(dateMatch[1].replace(/-/g, '/'));
@@ -236,7 +261,9 @@
    */
   function extractAuthorInfoQZone(item: Element): AuthorInfo {
     const nameElement = (item.querySelector('.f-nick a') ||
-      item.querySelector('.f-nick')) as HTMLAnchorElement;
+      item.querySelector('.f-nick') ||
+      item.querySelector('.f_nick a') ||
+      item.querySelector('.nickname')) as HTMLAnchorElement;
     const displayName = nameElement ? nameElement.innerText.trim() : '';
 
     let username = '';
@@ -254,21 +281,57 @@
   }
 
   /**
+   * Extract video source URLs from a QZone feed element
+   */
+  function extractFeedVideosQZone(item: Element): string[] {
+    const vids: string[] = [];
+    item.querySelectorAll('video').forEach((v) => {
+      const video = v as HTMLVideoElement;
+      const src = video.currentSrc || video.src || video.getAttribute('data-src') || '';
+      if (src && !src.startsWith('blob:')) vids.push(src);
+    });
+    item.querySelectorAll('video source[src]').forEach((s) => {
+      const src = (s as HTMLSourceElement).getAttribute('src') || '';
+      if (src && !src.startsWith('blob:')) vids.push(src);
+    });
+    return [...new Set(vids)];
+  }
+
+  /**
+   * Build a placeholder caption for posts that carry no text (image-only /
+   * video-only), so they are not dropped by the downstream empty-text filter.
+   */
+  function synthesizeFeedTextQZone(
+    images: string[],
+    videos: string[],
+    timestamp: string,
+  ): string {
+    const dt = timestamp.slice(0, 16).replace('T', ' ');
+    if (videos.length > 0) return `[视频] · ${dt}`;
+    if (images.length > 0) return `[图片 ${images.length} 张] · ${dt}`;
+    return `[动态] · ${dt}`;
+  }
+
+  /**
    * Collect data from a single feed element
    */
   function collectFeedDataQZone(item: Element): CollectedContent {
-    const text = extractFeedTextQZone(item);
     const images = extractFeedImagesQZone(item);
+    const videos = extractFeedVideosQZone(item);
     const timestamp = extractFeedTimestampQZone(item);
+    let text = extractFeedTextQZone(item);
+    if (!text || !text.trim()) {
+      text = synthesizeFeedTextQZone(images, videos, timestamp);
+    }
     const author = extractAuthorInfoQZone(item);
     const url = extractFeedUrlQZone(item, timestamp, text);
 
     return {
       source: 'QZone' as const,
-      type: images.length > 0 ? 'image' : 'text',
+      type: videos.length > 0 ? 'video' : images.length > 0 ? 'image' : 'text',
       text,
       images,
-      videos: [],
+      videos,
       links: [],
       timestamp,
       url,
@@ -283,9 +346,9 @@
   function findAllFeedsQZone(): Element[] {
     // Try both modern and classic selectors
     const selectors = [
-      '#host_home_feeds li.f-single', // Most specific
-      '#host_home_feeds li', // Your identified container
-      'li.f-single', // General QZone feed item
+      '#host_home_feeds li.f-single, #host_home_feeds li.f_single', // modern + legacy image-block feeds
+      '#host_home_feeds li', // container fallback
+      'li.f-single, li.f_single', // general QZone feed item
       'li[id^="fct_"]', // ID based items
       '.feed_item',
       'div[id^="feed_"]',
@@ -307,6 +370,31 @@
     // However, to keep it simple and prevent duplicates, we'll rely on the frame-specific script injection.
 
     return [];
+  }
+
+  /**
+   * Expand every "展开全文" (read-more) link so long posts are captured in full.
+   * Returns the number of links clicked.
+   */
+  async function expandTruncatedFeedsQZone(): Promise<number> {
+    const links = Array.from(document.querySelectorAll('a')).filter(
+      (a) => (a as HTMLElement).innerText.trim() === '展开全文',
+    );
+    if (links.length === 0) return 0;
+    let clicked = 0;
+    for (const a of links) {
+      try {
+        (a as HTMLElement).click();
+        clicked++;
+      } catch {
+        /* ignore individual click errors */
+      }
+    }
+    if (clicked > 0) {
+      // Give QZone a moment to swap in the full text / qz_info_complete nodes.
+      await new Promise((resolve) => setTimeout(resolve, 800));
+    }
+    return clicked;
   }
 
   /**
@@ -427,22 +515,29 @@
   // Listen for messages from popup/background
   chrome.runtime.onMessage.addListener((message: any, _sender, sendResponse) => {
     if (message.type === 'POP_TO_CONTENT_COLLECT') {
-      const allFeeds = findAllFeedsQZone();
-      const pageQQ = getPageQQ();
-      const contents = allFeeds
-        .map((f) => collectFeedDataQZone(f))
-        .filter((data) => data.text && data.text.trim().length > 0);
+      (async () => {
+        try {
+          await expandTruncatedFeedsQZone();
+          const allFeeds = findAllFeedsQZone();
+          const pageQQ = getPageQQ();
+          const contents = allFeeds
+            .map((f) => collectFeedDataQZone(f))
+            .filter((data) => data.text && data.text.trim().length > 0);
 
-      chrome.runtime.sendMessage(
-        {
-          type: 'CONTENT_TO_BG_PROCESS',
-          contents,
-          pageUID: pageQQ,
-        },
-        (response) => {
-          sendResponse(response);
-        },
-      );
+          chrome.runtime.sendMessage(
+            {
+              type: 'CONTENT_TO_BG_PROCESS',
+              contents,
+              pageUID: pageQQ,
+            },
+            (response) => {
+              sendResponse(response);
+            },
+          );
+        } catch (e: any) {
+          sendResponse({ success: false, error: e?.message || String(e) });
+        }
+      })();
       return true;
     } else if (message.type === 'GET_PAGE_INFO') {
       getPageInfo().then((info) => sendResponse(info));
@@ -541,6 +636,12 @@
     console.log(
       `[Synapse] QZone matched target user ${pageQQ}, auto-collecting ${feeds.length} feeds...`,
     );
+
+    // 3.5 Expand "展开全文" links so long posts are captured in full, then re-scan.
+    const expandedCount = await expandTruncatedFeedsQZone();
+    if (expandedCount > 0) {
+      feeds = findAllFeedsQZone();
+    }
 
     // 4. Parse content
     const contents = feeds

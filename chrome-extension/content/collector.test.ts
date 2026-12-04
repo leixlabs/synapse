@@ -293,6 +293,50 @@ test('QZone Collector', () => {
   }
 });
 
+test('QZone Collector — legacy image-block, image-only synth, epoch time', () => {
+  const window = createTestWindow('https://user.qzone.qq.com/852872578/main');
+
+  // Minimal fixture covering the three shapes found on the live page:
+  //   1) modern li.f-single with .f-info
+  //   2) legacy li.f_single.imgBlock with .f_info (would previously be skipped)
+  //   3) image-only li.f-single with no text (needs synthesized caption)
+  window.document.body.innerHTML = `
+    <div id="host_home_feeds">
+      <li class="f-single f-s-s" id="fct_852872578_311_0_1765686365_0_1">
+        <div class="f-nick"><a href="http://user.qzone.qq.com/852872578">磊</a></div>
+        <div class="f-info">普通文字动态</div>
+      </li>
+      <li class="f_single imgBlock bor2 f-s-s" id="fct_852872578_311_0_1365836440_0_1">
+        <div class="f_nick"><a href="http://user.qzone.qq.com/852872578" class="nickname">磊</a></div>
+        <div class="f_info">旧版纯文字动态</div>
+        <div class="qz_summary"><div class="f_ct"><div class="img_box"><img src="https://a1.qpic.cn/legacy.jpg"></div></div></div>
+      </li>
+      <li class="f-single f-s-s" id="fct_852872578_311_0_1756819713_0_1">
+        <div class="f-nick"><a href="http://user.qzone.qq.com/852872578">磊</a></div>
+        <div class="img-box"><img src="https://a1.qpic.cn/only.jpg"></div>
+      </li>
+    </div>`;
+
+  loadCollector(window, 'dist/content/qzone-collector.js');
+
+  const feeds = (window as any).findAllFeedsQZone();
+  expect(feeds.length).toBe(3);
+
+  const results = feeds.map((f: any) => (window as any).collectFeedDataQZone(f));
+
+  // 1) modern feed: text + exact epoch timestamp from the id
+  expect(results[0].text).toBe('普通文字动态');
+  expect(results[0].timestamp).toBe(new Date(1765686365 * 1000).toISOString());
+
+  // 2) legacy image-block feed: now collected, text from .f_info
+  expect(results[1].text).toBe('旧版纯文字动态');
+  expect(results[1].timestamp).toBe(new Date(1365836440 * 1000).toISOString());
+
+  // 3) image-only feed: synthesized caption carrying the date so it is not dropped
+  expect(results[2].text).toBe('[图片 1 张] · 2025-09-02 13:28');
+  expect(results[2].images.length).toBe(1);
+});
+
 test('Weibo Collector', () => {
   const window = createTestWindow('https://weibo.com/u/3260895521');
   loadCollector(window, 'dist/content/weibo-collector.js');

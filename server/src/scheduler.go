@@ -27,9 +27,13 @@ type Scheduler struct {
 }
 
 func NewScheduler(cfg *Config) *Scheduler {
+	tasksFile := cfg.TasksFile
+	if tasksFile == "" {
+		tasksFile = filepath.Join(cfg.StorageRoot, "tasks.json")
+	}
 	return &Scheduler{
 		cfg:        cfg,
-		tasksFile:  filepath.Join(cfg.StorageRoot, "tasks.json"),
+		tasksFile:  tasksFile,
 		tasks:      []URLTask{},
 		stopChan:   make(chan struct{}),
 		lastRunMap: make(map[string]time.Time),
@@ -44,6 +48,15 @@ func (s *Scheduler) LoadTasks() error {
 	if err != nil {
 		if os.IsNotExist(err) {
 			s.tasks = []URLTask{}
+			// Auto-create an empty tasks file (and its parent dir) so the schedule
+			// configuration always exists on disk, even on a fresh install.
+			if mkErr := os.MkdirAll(filepath.Dir(s.tasksFile), 0755); mkErr != nil {
+				return mkErr
+			}
+			if writeErr := os.WriteFile(s.tasksFile, []byte("[]\n"), 0644); writeErr != nil {
+				return writeErr
+			}
+			log.Printf("[scheduler] Created empty tasks file at %s", s.tasksFile)
 			return nil
 		}
 		return err
@@ -63,6 +76,13 @@ func (s *Scheduler) SaveTasks(tasks []URLTask) error {
 
 	data, err := json.MarshalIndent(tasks, "", "  ")
 	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+
+	// Make sure the tasks directory exists before writing; otherwise a missing
+	// storage/config directory turns every save into an opaque ENOENT error.
+	if err := os.MkdirAll(filepath.Dir(s.tasksFile), 0755); err != nil {
 		return err
 	}
 
