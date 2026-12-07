@@ -21,7 +21,7 @@ body {
   font-family: 'Segoe UI', Roboto, sans-serif;
   background: var(--md-surface);
   color: var(--md-on-surface);
-  width: 320px;
+  width: 340px;
   min-height: 400px;
 }
 
@@ -196,7 +196,7 @@ body {
 
 .recent-entry {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   padding: 6px 8px;
   border-radius: 6px;
@@ -223,13 +223,17 @@ body {
 .recent-msg {
   flex: 1;
   color: var(--md-outline);
-  white-space: nowrap;
+  /* Allow two lines so the new/updated breakdown stays readable. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 .recent-time {
   color: var(--md-outline);
   font-size: 10px;
   white-space: nowrap;
+  padding-top: 2px;
 }

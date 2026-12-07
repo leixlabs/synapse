@@ -115,7 +115,8 @@ func TestCollectAndUpsertAreIdempotentForXStatus(t *testing.T) {
 		"2026-11-03T08:06:48.000Z",
 		nil,
 	))
-	if again.Code != http.StatusOK || decodeBody(t, again)["status"] != "updated" {
+	// Re-posting identical content must not rewrite the file; the status says so.
+	if again.Code != http.StatusOK || decodeBody(t, again)["status"] != "unchanged" {
 		t.Fatalf("restarted upsert: %d %s", again.Code, again.Body.String())
 	}
 	matches, _ = filepath.Glob(filepath.Join(dir, "2026", "11", "*.md"))
@@ -142,7 +143,9 @@ func TestCollectAndUpsertAreIdempotentForXStatus(t *testing.T) {
 		t.Fatalf("batch: %d %s", batch.Code, batch.Body.String())
 	}
 	batchBody := decodeBody(t, batch)
-	if batchBody["updated"] != float64(1) || batchBody["saved"] != float64(1) {
+	// The first item is byte-identical to what is on disk, so it is unchanged;
+	// the second one is new.
+	if batchBody["unchanged"] != float64(1) || batchBody["updated"] != float64(0) || batchBody["saved"] != float64(1) {
 		t.Fatalf("batch counts = %#v", batchBody)
 	}
 }

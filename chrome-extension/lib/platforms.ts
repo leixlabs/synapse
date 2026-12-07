@@ -40,6 +40,25 @@ export function buildPlatformUrl(platform: string, accountId: string): string | 
 }
 
 /**
+ * Extra pages that must be opened on a schedule for a platform to be collected
+ * completely. X keeps replies to other people on a separate tab, so the Posts
+ * URL alone never reaches them.
+ *
+ * Returns `{ suffix, url }` pairs; `suffix` is appended to the base task id.
+ */
+export function buildScheduledExtraUrls(
+  platform: string,
+  accountId: string,
+): Array<{ suffix: string; url: string }> {
+  if (platform === 'x' && accountId) {
+    return [
+      { suffix: '_replies', url: `https://x.com/${accountId}/with_replies` },
+    ];
+  }
+  return [];
+}
+
+/**
  * Platform configuration for UI elements and config mapping
  */
 export const PLATFORMS = {

@@ -295,6 +295,19 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 
 	if exists {
 		preserveThreadFields(h.cfg.StorageRoot, relPath, &content)
+
+		// Identical content is left alone; only metrics may have moved.
+		if contentUnchanged(h.cfg.StorageRoot, relPath, renderContentMarkdown(h.cfg, content, hashID, relPath)) {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":            "unchanged",
+				"id":                hashID[:16],
+				"path":              relPath,
+				"metrics_path":      h.saveMetrics(content, hashID, relPath),
+				"images_downloaded": 0,
+			})
+			return
+		}
+
 		result, err := UpdateContent(h.cfg, content, hashID, relPath)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -329,10 +342,14 @@ func (h *Handler) Upsert(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// UpsertItemResult is one entry in an upsert batch response
+// UpsertItemResult is one entry in an upsert batch response.
+//
+// Status "unchanged" means the post was already stored with identical content;
+// only its metrics may have moved. Metrics changes are not content changes, so
+// they are reported separately from "updated".
 type UpsertItemResult struct {
 	URL         string `json:"url"`
-	Status      string `json:"status"` // "saved", "updated", "error"
+	Status      string `json:"status"` // "saved", "updated", "unchanged", "error"
 	ID          string `json:"id,omitempty"`
 	MetricsPath string `json:"metrics_path,omitempty"`
 	Error       string `json:"error,omitempty"`
@@ -347,7 +364,7 @@ func (h *Handler) UpsertBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	total := len(req.Items)
-	saved, updated, errors := 0, 0, 0
+	saved, updated, unchanged, errors := 0, 0, 0, 0
 	results := make([]UpsertItemResult, 0, total)
 
 	for _, content := range req.Items {
@@ -367,6 +384,23 @@ func (h *Handler) UpsertBatch(w http.ResponseWriter, r *http.Request) {
 
 		if exists {
 			preserveThreadFields(h.cfg.StorageRoot, relPath, &content)
+
+			// A post that has not changed must not be rewritten: the file's
+			// mtime, the site build, and the collection log all stay quiet.
+			// Metrics are saved regardless, because they live in their own tree
+			// and a metrics-only change is not a content update.
+			if contentUnchanged(h.cfg.StorageRoot, relPath, renderContentMarkdown(h.cfg, content, hashID, relPath)) {
+				metricsPath := h.saveMetrics(content, hashID, relPath)
+				unchanged++
+				results = append(results, UpsertItemResult{
+					URL:         content.URL,
+					Status:      "unchanged",
+					ID:          hashID[:16],
+					MetricsPath: metricsPath,
+				})
+				continue
+			}
+
 			result, err := UpdateContent(h.cfg, content, hashID, relPath)
 			if err != nil {
 				errors++
@@ -393,11 +427,12 @@ func (h *Handler) UpsertBatch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"total":   total,
-		"saved":   saved,
-		"updated": updated,
-		"errors":  errors,
-		"results": results,
+		"total":     total,
+		"saved":     saved,
+		"updated":   updated,
+		"unchanged": unchanged,
+		"errors":    errors,
+		"results":   results,
 	})
 }
 

@@ -359,6 +359,98 @@ test('X status id is stable across permalinks and thread fields are captured', a
   expect(fromPayload.threadPosition).toBeUndefined();
 });
 
+test('X long post is collected in full instead of the truncated DOM text', async () => {
+  const window = createTestWindow('https://x.com/leixlabs');
+  loadCollector(window, 'dist/content/x-collector.js');
+
+  // Mirrors what X renders for a long post: tweetText holds only the lead-in
+  // paragraph, a "Show more" button follows, and the payload carries the rest.
+  window.document.body.innerHTML = `
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet" id="long-tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <a href="/leixlabs/status/700"><time datetime="2026-12-07T05:42:00.000Z">1m</time></a>
+        <div data-testid="tweetText">寄希望于只做一款小型工具类SaaS产品、依靠做好SEO就能取得成功的想法已经过时了。</div>
+        <div><button data-testid="tweet-text-show-more-link">Show more</button></div>
+      </article>
+    </div>
+  `;
+
+  const fullText = '寄希望于只做一款小型工具类SaaS产品、依靠做好SEO就能取得成功的想法已经过时了。\n第二段：用户获取信息的习惯已经改变。';
+  const longTweet = window.document.getElementById('long-tweet') as any;
+  longTweet.__reactFiber$test = {
+    memoizedProps: {
+      tweet: {
+        rest_id: '700',
+        legacy: { id_str: '700' },
+        note_tweet: { is_expandable: true, text: fullText },
+      },
+    },
+    return: null,
+  };
+
+  const data = await (window as any).collectTweetDataX(longTweet);
+  expect(data.text).toBe(fullText);
+  expect(data.text).toContain('第二段');
+});
+
+test('X short post still uses the rendered DOM text', async () => {
+  const window = createTestWindow('https://x.com/leixlabs');
+  loadCollector(window, 'dist/content/x-collector.js');
+
+  window.document.body.innerHTML = `
+    <div data-testid="cellInnerDiv">
+      <article data-testid="tweet" id="short-tweet">
+        <div data-testid="User-Name">
+          <a href="/leixlabs"><span>散人磊</span></a>
+          <a href="/leixlabs"><span>@leixlabs</span></a>
+        </div>
+        <a href="/leixlabs/status/701"><time datetime="2026-12-07T05:42:00.000Z">1m</time></a>
+        <div data-testid="tweetText">短推文内容</div>
+      </article>
+    </div>
+  `;
+
+  const shortTweet = window.document.getElementById('short-tweet') as any;
+  shortTweet.__reactFiber$test = {
+    memoizedProps: { tweet: { rest_id: '701', legacy: { id_str: '701' } } },
+    return: null,
+  };
+
+  const data = await (window as any).collectTweetDataX(shortTweet);
+  expect(data.text).toBe('短推文内容');
+});
+
+test('X replies tab is auto-collected with its own interval key', () => {
+  const repliesWindow = createTestWindow('https://x.com/leixlabs/with_replies');
+  loadCollector(repliesWindow, 'dist/content/x-collector.js');
+  const repliesApi = repliesWindow as any;
+
+  // Posts and Replies hold different posts, so both must sweep.
+  expect(repliesApi.isAutoCollectPage(['leixlabs'])).toBe(true);
+  expect(repliesApi.currentSurfaceX()).toBe('replies');
+  expect(repliesApi.surfaceCollectKeyX('replies')).toBe('x:replies');
+  expect(repliesApi.surfaceCollectKeyX('posts')).toBe('x');
+
+  const postsWindow = createTestWindow('https://x.com/leixlabs');
+  loadCollector(postsWindow, 'dist/content/x-collector.js');
+  const postsApi = postsWindow as any;
+  expect(postsApi.isAutoCollectPage(['leixlabs'])).toBe(true);
+  expect(postsApi.currentSurfaceX()).toBe('posts');
+
+  // A thread page is popup-only, and other accounts are out of scope.
+  const threadWindow = createTestWindow('https://x.com/leixlabs/status/2128441329592189420');
+  loadCollector(threadWindow, 'dist/content/x-collector.js');
+  expect((threadWindow as any).isAutoCollectPage(['leixlabs'])).toBe(false);
+
+  const otherWindow = createTestWindow('https://x.com/someoneelse/with_replies');
+  loadCollector(otherWindow, 'dist/content/x-collector.js');
+  expect((otherWindow as any).isAutoCollectPage(['leixlabs'])).toBe(false);
+});
+
 test('Bilibili Collector', () => {
   const window = createTestWindow('https://member.bilibili.com/platform/upload-manager/article');
   loadCollector(window, 'dist/content/bilibili-collector.js');

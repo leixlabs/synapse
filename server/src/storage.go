@@ -164,6 +164,42 @@ func SaveContent(cfg *Config, content CollectedContent, hashID string) (*SaveRes
 	}, nil
 }
 
+// renderContentMarkdown computes the Markdown that UpdateContent would write for
+// this payload, without touching the filesystem.
+//
+// Image paths are deterministic (hash id + index + extension), so the rendered
+// text can be compared against the file on disk to decide whether a write is
+// needed at all.
+func renderContentMarkdown(cfg *Config, content CollectedContent, hashID, relPath string) string {
+	var localImagePaths []string
+	var remoteImageFallbacks []string
+
+	for i, img := range content.Images {
+		if img.Data == "" {
+			if img.OriginalURL != "" {
+				remoteImageFallbacks = append(remoteImageFallbacks, img.OriginalURL)
+			}
+			continue
+		}
+
+		ext := mimeToExt(img.MimeType)
+		filename := fmt.Sprintf("%s_%d.%s", hashID[:16], i, ext)
+
+		if _, decErr := base64.StdEncoding.DecodeString(img.Data); decErr != nil {
+			if _, rawErr := base64.RawStdEncoding.DecodeString(img.Data); rawErr != nil {
+				if img.OriginalURL != "" {
+					remoteImageFallbacks = append(remoteImageFallbacks, img.OriginalURL)
+				}
+				continue
+			}
+		}
+
+		localImagePaths = append(localImagePaths, fmt.Sprintf("images/%s", filename))
+	}
+
+	return buildMarkdown(hashID, content, localImagePaths, remoteImageFallbacks)
+}
+
 // UpdateContent fully overwrites an existing Markdown file at relPath (relative to storageRoot)
 // with new content, preserving the same hash_id and file location.
 func UpdateContent(cfg *Config, content CollectedContent, hashID string, relPath string) (*SaveResult, error) {

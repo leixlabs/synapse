@@ -68,11 +68,12 @@ function renderRecentCollections(entries: LogEntry[]) {
     .map((entry) => {
       const time = formatRelativeTime(entry.timestamp);
       const source = entry.data?.source ?? '?';
-      const isSuccess = entry.level === 'success';
       const detail = entry.summary || entry.message;
+      // Full message as tooltip: the summary line is truncated in narrow popups.
+      const tooltip = escapeHtml(`${entry.message} · ${new Date(entry.timestamp).toLocaleString()}`);
 
       return `
-      <div class="recent-entry ${entry.level}">
+      <div class="recent-entry ${entry.level}" title="${tooltip}">
         <span class="recent-source">${source}</span>
         <span class="recent-msg">${escapeHtml(detail)}</span>
         <span class="recent-time">${time}</span>

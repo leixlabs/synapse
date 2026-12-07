@@ -7,6 +7,11 @@
    * Extract text content from a tweet element
    */
   function extractTweetText(tweetElement: Element): string {
+    // Long posts render truncated in the DOM with a "Show more" button; the
+    // payload holds the complete body, so prefer it whenever it is present.
+    const fullText = readNoteTweetText(tweetElement);
+    if (fullText) return fullText;
+
     const textElement = tweetElement.querySelector('[data-testid="tweetText"]');
     if (!textElement) return '';
     return (textElement as HTMLElement).innerText || '';
@@ -274,6 +279,42 @@
     const href = anchor.getAttribute('href') || '';
     if (/\/(analytics|photo|video)(\/|$)/i.test(href)) return '';
     return statusIdFromHref(href);
+  }
+
+  /**
+   * Full text of a long post.
+   *
+   * X truncates long posts in the DOM: `[data-testid="tweetText"]` only holds
+   * the first paragraph or so and a "Show more" button follows. The complete
+   * body lives in the tweet payload under `note_tweet.text`, so read that
+   * instead of clicking through. Returns '' for ordinary short posts, where
+   * the DOM already has everything.
+   */
+  function readNoteTweetText(tweetElement: Element): string {
+    const host = tweetElement as unknown as Record<string, unknown>;
+    let fiberKey = '';
+    for (const key of Object.keys(host)) {
+      if (key.startsWith('__reactFiber') || key.startsWith('__reactInternalInstance')) {
+        fiberKey = key;
+        break;
+      }
+    }
+    if (!fiberKey) return '';
+
+    let fiber = host[fiberKey] as { memoizedProps?: any; pendingProps?: any; return?: any } | null;
+    for (let depth = 0; depth < 40 && fiber; depth++) {
+      const props = fiber.memoizedProps || fiber.pendingProps;
+      const tweet = props?.tweet || props?.tweetResult?.result || props?.status;
+      if (tweet) {
+        const noteText = tweet.note_tweet?.text;
+        if (typeof noteText === 'string' && noteText.trim()) {
+          return noteText;
+        }
+        return '';
+      }
+      fiber = fiber.return || null;
+    }
+    return '';
   }
 
   function readTweetRecord(tweetElement: Element): {
@@ -639,15 +680,38 @@
   }
 
   /**
-   * Profile root only. Auto-collect stays here so opening Replies or a thread
-   * does not start a second unattended sweep. Those pages are still collected
-   * from the popup; status-id identity makes the overlap idempotent.
+   * Which timeline the current page shows. Posts and Replies are separate
+   * sweeps with separate intervals, because they hold different posts: Posts
+   * only shows what the account started, while replies to other people only
+   * appear under /with_replies.
    */
-  function isProfileRoot(targetUsers: string[]): boolean {
+  function currentSurfaceX(): 'posts' | 'replies' {
+    return /\/with_replies\/?$/i.test(window.location.pathname) ? 'replies' : 'posts';
+  }
+
+  /**
+   * Storage key for the last-collect timestamp of a surface. Posts keeps the
+   * plain `x` key so existing configs and the popup's "Last" time still work.
+   */
+  function surfaceCollectKeyX(surface: 'posts' | 'replies'): string {
+    return surface === 'replies' ? 'x:replies' : 'x';
+  }
+
+  /**
+   * The Posts tab and the Replies tab both get an automatic sweep, because they
+   * hold different posts: Posts only shows what the account started, while
+   * replies to other people only appear under /with_replies. Thread detail
+   * pages stay popup-only so opening a tweet does not trigger another sweep;
+   * status-id identity makes the overlap between the two tabs idempotent.
+   */
+  function isAutoCollectPage(targetUsers: string[]): boolean {
     const handles = normalizedHandles(targetUsers);
     if (handles.length === 0) return false;
-    const path = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-    return handles.some((handle) => path === `/${handle}`);
+    const parts = window.location.pathname.toLowerCase().split('/').filter(Boolean);
+    if (parts.length === 0) return false;
+    if (!handles.includes(parts[0])) return false;
+    if (parts.length === 1) return true;
+    return parts.length === 2 && parts[1] === 'with_replies';
   }
 
   /**
@@ -790,14 +854,21 @@
       return;
     }
 
-    // 1. Profile root only. Replies / thread pages are collected from the popup.
-    if (!isProfileRoot(targetXUsers)) {
+    // 1. Posts and Replies tabs. Thread pages are popup-only.
+    if (!isAutoCollectPage(targetXUsers)) {
       return;
     }
 
-    // 2. Check interval
+    // 2. Check interval, tracked per surface so Posts does not block Replies.
+    const surface = currentSurfaceX();
     const interval = config.collectIntervalMinutes ?? 240;
-    const lastCollectForSource = config.lastCollectTimes?.x;
+    // Only the Posts surface falls back to the legacy `x` key. Replies has its
+    // own key; falling back there would let a just-finished Posts sweep block
+    // the first Replies sweep for a whole interval.
+    const surfaceKey = surfaceCollectKeyX(surface);
+    const lastCollectForSource =
+      config.lastCollectTimes?.[surfaceKey] ??
+      (surface === 'posts' ? config.lastCollectTimes?.x : undefined);
     const lastCollect = lastCollectForSource ? new Date(lastCollectForSource).getTime() : 0;
     const now = Date.now();
 
@@ -805,7 +876,7 @@
       const minsSinceLast = (now - lastCollect) / (1000 * 60);
       if (minsSinceLast < interval) {
         console.log(
-          `[Synapse] Skipping auto-collect for X: last collect was ${minsSinceLast.toFixed(2)} mins ago (interval: ${interval}m)`,
+          `[Synapse] Skipping auto-collect for X (${surface}): last collect was ${minsSinceLast.toFixed(2)} mins ago (interval: ${interval}m)`,
         );
         return;
       }
@@ -838,6 +909,7 @@
         contents: filteredContents,
         pageUID,
         source: 'X',
+        surface: surfaceKey,
       },
       (response) => {
         if (response?.success) {

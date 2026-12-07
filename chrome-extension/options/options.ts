@@ -11,6 +11,7 @@ import {
   DEFAULT_ENABLED_SOURCES,
   ALL_PLATFORMS,
   buildPlatformUrl,
+  buildScheduledExtraUrls,
 } from '../lib/platforms.js';
 
 // Helper function to get element by id with type assertion
@@ -224,9 +225,45 @@ function reconcileScheduledTasks() {
     const container = platformElements.getMultiInputContainer(platform);
     getMultiInputValues(container).forEach((accountId) => {
       validIds.add(buildTaskId(platform, accountId));
+      for (const extra of buildScheduledExtraUrls(platform, accountId)) {
+        validIds.add(buildTaskId(platform, accountId) + extra.suffix);
+      }
     });
   }
   scheduledTasks = scheduledTasks.filter((t) => validIds.has(t.id));
+}
+
+/**
+ * Keep the derived per-account tasks in step with their primary task.
+ *
+ * X needs a second scheduled URL for the Replies tab: replies to other people
+ * never show up on the Posts timeline. The derived task mirrors the primary
+ * task's enabled flag and time, so one toggle schedules both pages.
+ */
+function syncDerivedTasks(platform: PlatformKey, accountId: string) {
+  const primaryId = buildTaskId(platform, accountId);
+  const primary = scheduledTasks.find((t) => t.id === primaryId);
+
+  for (const extra of buildScheduledExtraUrls(platform, accountId)) {
+    const derivedId = primaryId + extra.suffix;
+    const existing = scheduledTasks.find((t) => t.id === derivedId);
+    if (!primary) {
+      scheduledTasks = scheduledTasks.filter((t) => t.id !== derivedId);
+      continue;
+    }
+    if (existing) {
+      existing.url = extra.url;
+      existing.enabled = primary.enabled;
+      existing.time = primary.time;
+    } else {
+      scheduledTasks.push({
+        id: derivedId,
+        url: extra.url,
+        enabled: primary.enabled,
+        time: primary.time,
+      });
+    }
+  }
 }
 
 /**
@@ -303,6 +340,7 @@ async function handleSave() {
       const taskId = buildTaskId(platform, accountId);
       const task = scheduledTasks.find((t) => t.id === taskId);
       if (task) task.url = buildPlatformUrl(platform, accountId) || task.url;
+      syncDerivedTasks(platform, accountId);
     });
   }
 

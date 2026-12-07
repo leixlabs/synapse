@@ -26,7 +26,10 @@ class Logger {
 
     this.consoleLog(level, message, summary, data);
 
-    if ((level === 'success' || level === 'error') && data.source) {
+    // Surface collection outcomes in the popup's Recent list. Warnings are
+    // included so "nothing collected" runs are visible too; plain info entries
+    // (e.g. debug-mode dumps) stay out to avoid noise.
+    if ((level === 'success' || level === 'error' || level === 'warn') && data.source) {
       await this.addRecentCollection(entry);
     }
 
